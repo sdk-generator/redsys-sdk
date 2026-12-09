@@ -11,6 +11,7 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
+use Redsys\Dto\Envelope;
 use Redsys\Dto\Parameters;
 use Redsys\Environment;
 use Redsys\Gateway;
@@ -29,6 +30,11 @@ final class GatewayTest extends TestCase
 
     private function gateway(Response ...$answers): Gateway
     {
+        return $this->gatewaySigningWith(SignatureVersion::HmacSha512V2, ...$answers);
+    }
+
+    private function gatewaySigningWith(SignatureVersion $version, Response ...$answers): Gateway
+    {
         $this->sent = [];
         $stack = HandlerStack::create(new MockHandler($answers));
         $stack->push(Middleware::mapRequest(function (RequestInterface $request): RequestInterface {
@@ -37,7 +43,7 @@ final class GatewayTest extends TestCase
         }));
         $configuration = new Configuration();
         $configuration->httpClient = new Guzzle(['handler' => $stack]);
-        return new Gateway(new Merchant('999008881', 1, Support::KEY, Environment::Test), $configuration);
+        return new Gateway(new Merchant('999008881', 1, Support::KEY, Environment::Test), $configuration, $version);
     }
 
     private static function json(array $body): Response
@@ -270,5 +276,61 @@ final class GatewayTest extends TestCase
         self::assertSame('https://sis.redsys.es/sis/realizarPago', $live->redirectForm(self::payment())->action);
         self::assertSame('https://sis-d.redsys.es/sis/realizarPago', Environment::Development->redirectUrl());
         self::assertSame('https://sis-i.redsys.es:25443/sis/realizarPago', Environment::Integration->redirectUrl());
+    }
+
+    public function testTheDefaultSchemeIsSha512V2(): void
+    {
+        self::assertSame(SignatureVersion::HmacSha512V2, $this->gateway()->signatureVersion);
+        self::assertSame('HMAC_SHA512_V2', $this->gateway()->redirectForm(self::payment())->fields['Ds_SignatureVersion']);
+    }
+
+    /**
+     * The older scheme, as integrations of the 2016 manual send it (and as a live terminal that answers SIS0042 to
+     * HMAC_SHA512_V2 accepts it): standard Base64, padded, for the parameters and for the signature. The expected
+     * signature is computed here the way those integrations compute it, not with {@see Signature}.
+     */
+    public function testARestRequestCanBeSignedWithSha256V1AsClassicIntegrationsSignIt(): void
+    {
+        $answer = Support::signed(['Ds_Order' => '1446117555', 'Ds_Response' => '0000'], Support::KEY, SignatureVersion::HmacSha256V1);
+        $gateway = $this->gatewaySigningWith(SignatureVersion::HmacSha256V1, self::json($answer));
+        self::assertTrue($gateway->authorise(self::payment())->authorised());
+
+        $body = json_decode((string) $this->sent[0]->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('HMAC_SHA256_V1', $body['Ds_SignatureVersion']);
+        self::assertSame(base64_encode(base64_decode($body['Ds_MerchantParameters'], true)), $body['Ds_MerchantParameters'], 'standard, padded Base64');
+        self::assertSame(self::classicSignature($body['Ds_MerchantParameters'], '1446117555'), $body['Ds_Signature']);
+        $parameters = json_decode(base64_decode($body['Ds_MerchantParameters'], true), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('999008881', $parameters['DS_MERCHANT_MERCHANTCODE']);
+        self::assertSame('0', $parameters['DS_MERCHANT_TRANSACTIONTYPE']);
+    }
+
+    public function testTheRedirectFormCanBeSignedWithSha256V1(): void
+    {
+        $form = $this->gatewaySigningWith(SignatureVersion::HmacSha256V1)->redirectForm(self::payment());
+        self::assertSame('HMAC_SHA256_V1', $form->fields['Ds_SignatureVersion']);
+        self::assertSame(self::classicSignature($form->fields['Ds_MerchantParameters'], '1446117555'), $form->fields['Ds_Signature']);
+        self::assertTrue(Signature::verify($form->fields['Ds_Signature'], $form->fields['Ds_MerchantParameters'], '1446117555', Support::KEY, SignatureVersion::HmacSha256V1));
+    }
+
+    public function testEnvelopeSha256V1GivesTheBytesOfAClassicIntegration(): void
+    {
+        $envelope = Envelope::sign(['DS_MERCHANT_AMOUNT' => '145', 'DS_MERCHANT_ORDER' => '1446117555'], Support::KEY, SignatureVersion::HmacSha256V1);
+        self::assertSame('eyJEU19NRVJDSEFOVF9BTU9VTlQiOiIxNDUiLCJEU19NRVJDSEFOVF9PUkRFUiI6IjE0NDYxMTc1NTUifQ==', $envelope->merchantParameters);
+        self::assertSame('1HvhytwEu25mX4EHfybBcDbrJcysc0JepKbrSxQA83U=', $envelope->signature);
+    }
+
+    public function testAGatewaySigningWithSha256V1StillVerifiesAnswersSignedWithSha512V2(): void
+    {
+        $gateway = $this->gatewaySigningWith(SignatureVersion::HmacSha256V1);
+        self::assertTrue($gateway->notification(Support::signed(['Ds_Order' => '1446117555', 'Ds_Response' => '0000']))->authorised());
+    }
+
+    /** HMAC SHA-256 keyed with the order number encrypted with 3DES (zero IV, zero padding), in standard Base64. */
+    private static function classicSignature(string $encodedParameters, string $order): string
+    {
+        $key = base64_decode(Support::KEY, true);
+        $padded = str_pad($order, (int) (ceil(strlen($order) / 8) * 8), "\0");
+        $orderKey = openssl_encrypt($padded, 'des-ede3-cbc', $key, OPENSSL_RAW_DATA | OPENSSL_ZERO_PADDING, str_repeat("\0", 8));
+        return base64_encode(hash_hmac('sha256', $encodedParameters, $orderKey, true));
     }
 }

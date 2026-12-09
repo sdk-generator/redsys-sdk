@@ -14,6 +14,8 @@ use Redsys\Dto\Result;
  * refund, cancel, pass the 3-D Secure steps and verify notifications.
  *
  *     $gateway = new Gateway(Merchant::fromApiKey($apiKey));
+ *     // or, for a terminal that only takes the older scheme:
+ *     // new Gateway($merchant, signatureVersion: SignatureVersion::HmacSha256V1);
  *     $payment = new Parameters();
  *     $payment->amount = 145;                       // 1.45 EUR
  *     $payment->order = '1446117555';
@@ -26,8 +28,17 @@ final class Gateway
 {
     private readonly Client $client;
 
-    public function __construct(public readonly Merchant $merchant, ?Configuration $configuration = null)
-    {
+    /**
+     * @param SignatureVersion $signatureVersion How requests are signed. `HMAC_SHA512_V2` is the default; a terminal whose
+     *        live environment refuses it with `SIS0042` (error in the signature) while the test environment accepts it signs
+     *        with `HMAC_SHA256_V1`, the scheme of the 2016 manual, which every terminal accepts. Answers and notifications are
+     *        verified with the scheme they name, whatever this is.
+     */
+    public function __construct(
+        public readonly Merchant $merchant,
+        ?Configuration $configuration = null,
+        public readonly SignatureVersion $signatureVersion = SignatureVersion::HmacSha512V2,
+    ) {
         $configuration = $configuration === null ? new Configuration() : clone $configuration;
         if ($configuration->baseUrl === '') {
             $configuration->baseUrl = Client::serverUrl($merchant->environment->serverName());
@@ -169,7 +180,7 @@ final class Gateway
             'DS_MERCHANT_TERMINAL' => (string) $this->merchant->terminal,
             'DS_MERCHANT_CURRENCY' => '978',
         ] + ($type === null ? [] : ['DS_MERCHANT_TRANSACTIONTYPE' => $type->value]) + $defaults;
-        return Envelope::sign($values, $this->merchant->key);
+        return Envelope::sign($values, $this->merchant->key, $this->signatureVersion);
     }
 
     /** An answer or notification, once it is known to come from Redsys. */

@@ -70,6 +70,20 @@ A refusal of Redsys (`errorCode`) is a `RedsysException`; an HTTP failure is the
 
 HTTP is the runtime's: pass a `SDKGenerator\Runtime\Configuration` to `new Gateway(...)` for timeouts, a proxy, retries or middleware.
 
+## The signature scheme
+
+Requests are signed with `HMAC_SHA512_V2` unless the gateway is told otherwise:
+
+```php
+use Redsys\SignatureVersion;
+
+$gateway = new Gateway($merchant, signatureVersion: SignatureVersion::HmacSha256V1);
+```
+
+Use `HMAC_SHA256_V1` when the live terminal answers `SIS0042` (error in the signature) to `HMAC_SHA512_V2`: a terminal was
+seen accepting `HMAC_SHA512_V2` in the test environment and refusing it in the live one. Its key is the Base64 key of the
+portal (24 bytes once decoded). Answers and notifications are verified with the scheme they name, whichever one the gateway signs with.
+
 ## What is verified, and what is not
 
 - **Against Redsys's test environment** (merchant 999008881, the public test data): the first REST call of a card payment, signed by

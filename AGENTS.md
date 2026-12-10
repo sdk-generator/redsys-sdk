@@ -31,6 +31,7 @@ Valen igual para un chat en local que para uno en la nube. Claude Code las lee a
 
 ## Pruebas y seguimiento
 
+- Un trabajo no está terminado hasta que está documentado: además del CHANGELOG, la documentación de uso (README y `docs/`) explica cómo se usa lo nuevo o lo que cambia, con ejemplos.
 - Valida con las pruebas adecuadas, la CI y un smoke de instalación. Ejecuta las pruebas del SDK antes de abrir el PR.
 - Actualiza `pendientes.md`, si existe, con lo que de verdad falta, sin duplicar el CHANGELOG.
 

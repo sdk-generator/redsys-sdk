@@ -15,7 +15,7 @@ final class Result extends DTO
     public const bool ADDITIONAL_PROPERTIES_NULLABLE = true;
 
     /** @var array<string, string> Name in the answer, in capitals => PHP property: every spelling Redsys uses. */
-    protected const array PROPERTY_MAP = [
+    private const array RESPONSE_FIELDS = [
         'DS_ORDER' => 'order',
         'DS_AMOUNT' => 'amount',
         'DS_CURRENCY' => 'currency',
@@ -64,6 +64,11 @@ final class Result extends DTO
         'CODIGO' => 'code',
         'DS_EMV3DS' => 'emv3ds',
     ];
+
+    protected function assignMember(string $name, mixed $value): void
+    {
+        parent::assignMember(self::RESPONSE_FIELDS[strtoupper($name)] ?? $name, $value);
+    }
 
     /** Order number. */
     public ?string $order;

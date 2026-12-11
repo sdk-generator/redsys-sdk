@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0] — 2026-12-11
+
+Requires sdk-runtime 3. Redsys field names are declared on each PHP property and used both when reading JSON and when
+serializing the signed request. The REST client sends the envelope as the separate request body. The gateway continues
+to sign and verify envelopes with the selected scheme. When hydrating `Parameters` from JSON, use the Redsys wire names.
+
 ## [0.3.0] — 2026-12-09
 
 **The signature scheme of requests can be chosen**: `new Gateway($merchant, signatureVersion: SignatureVersion::HmacSha256V1)`.

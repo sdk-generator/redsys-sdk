@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Redsys\Dto;
 
 use SDKGenerator\Runtime\DTO;
+use SDKGenerator\Runtime\Wire;
 use Redsys\Signature;
 use Redsys\SignatureVersion;
 
@@ -15,22 +16,15 @@ final class Envelope extends DTO
 {
     protected const array REQUIRED_FIELDS = ['signatureVersion', 'merchantParameters', 'signature'];
 
-    protected const array WIRE_PROPERTY_MAP = [
-        'signatureVersion' => 'Ds_SignatureVersion',
-        'merchantParameters' => 'Ds_MerchantParameters',
-        'signature' => 'Ds_Signature',
-        'errorCode' => 'errorCode',
-    ];
+    private const string SIGNATURE_VERSION_FIELD = 'Ds_SignatureVersion';
+    private const string MERCHANT_PARAMETERS_FIELD = 'Ds_MerchantParameters';
+    private const string SIGNATURE_FIELD = 'Ds_Signature';
 
-    protected const array PROPERTY_MAP = [
-        'Ds_SignatureVersion' => 'signatureVersion',
-        'Ds_MerchantParameters' => 'merchantParameters',
-        'Ds_Signature' => 'signature',
-        'errorCode' => 'errorCode',
-    ];
-
+    #[Wire(self::SIGNATURE_VERSION_FIELD)]
     public string $signatureVersion;
+    #[Wire(self::MERCHANT_PARAMETERS_FIELD)]
     public string $merchantParameters;
+    #[Wire(self::SIGNATURE_FIELD)]
     public string $signature;
     public ?string $errorCode;
 
@@ -61,7 +55,7 @@ final class Envelope extends DTO
     public static function fromFields(array $fields): self
     {
         $envelope = new self();
-        foreach (['Ds_SignatureVersion' => 'signatureVersion', 'Ds_MerchantParameters' => 'merchantParameters', 'Ds_Signature' => 'signature'] as $name => $property) {
+        foreach ([self::SIGNATURE_VERSION_FIELD => 'signatureVersion', self::MERCHANT_PARAMETERS_FIELD => 'merchantParameters', self::SIGNATURE_FIELD => 'signature'] as $name => $property) {
             if (isset($fields[$name]) && is_string($fields[$name])) {
                 $envelope->{$property} = $fields[$name];
             }

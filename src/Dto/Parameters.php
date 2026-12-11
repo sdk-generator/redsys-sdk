@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Redsys\Dto;
 
 use SDKGenerator\Runtime\DTO;
+use SDKGenerator\Runtime\Wire;
 
 /**
  * The data of an operation sent to the TPV Virtual: payment, preauthorisation, confirmation, refund, cancellation…
@@ -42,121 +43,8 @@ final class Parameters extends DTO
         'cvv2' => ['pattern' => '^[0-9]{3,4}$'],
     ];
 
-    /** @var array<string, string> PHP property => name in the parameters Redsys reads. */
-    protected const array WIRE_PROPERTY_MAP = [
-        'merchantCode' => 'DS_MERCHANT_MERCHANTCODE',
-        'terminal' => 'DS_MERCHANT_TERMINAL',
-        'transactionType' => 'DS_MERCHANT_TRANSACTIONTYPE',
-        'amount' => 'DS_MERCHANT_AMOUNT',
-        'currency' => 'DS_MERCHANT_CURRENCY',
-        'order' => 'DS_MERCHANT_ORDER',
-        'merchantUrl' => 'DS_MERCHANT_MERCHANTURL',
-        'urlOk' => 'DS_MERCHANT_URLOK',
-        'urlKo' => 'DS_MERCHANT_URLKO',
-        'productDescription' => 'DS_MERCHANT_PRODUCTDESCRIPTION',
-        'cardholderName' => 'DS_MERCHANT_TITULAR',
-        'merchantName' => 'DS_MERCHANT_MERCHANTNAME',
-        'merchantData' => 'DS_MERCHANT_MERCHANTDATA',
-        'consumerLanguage' => 'DS_MERCHANT_CONSUMERLANGUAGE',
-        'payMethods' => 'DS_MERCHANT_PAYMETHODS',
-        'cardNumber' => 'DS_MERCHANT_PAN',
-        'cardExpiryDate' => 'DS_MERCHANT_EXPIRYDATE',
-        'cvv2' => 'DS_MERCHANT_CVV2',
-        'tokenizedCard' => 'DS_MERCHANT_IDENTIFIER',
-        'cofIni' => 'DS_MERCHANT_COF_INI',
-        'cofType' => 'DS_MERCHANT_COF_TYPE',
-        'cofTxnId' => 'DS_MERCHANT_COF_TXNID',
-        'excepSca' => 'DS_MERCHANT_EXCEP_SCA',
-        'dcc' => 'DS_MERCHANT_DCC',
-        'rts' => 'DS_MERCHANT_RTS',
-        'directPayment' => 'DS_MERCHANT_DIRECTPAYMENT',
-        'group' => 'DS_MERCHANT_GROUP',
-        'idOper' => 'DS_MERCHANT_IDOPER',
-        'authorisationCode' => 'DS_MERCHANT_AUTHORISATIONCODE',
-        'transactionDate' => 'DS_MERCHANT_TRANSACTIONDATE',
-        'taxReference' => 'DS_MERCHANT_TAX_REFERENCE',
-        'merchantDescriptor' => 'DS_MERCHANT_MERCHANTDESCRIPTOR',
-        'persoCode' => 'DS_MERCHANT_PERSOCODE',
-        'matchingData' => 'DS_MERCHANT_MATCHINGDATA',
-        'externalMpi' => 'DS_MERCHANT_MPIEXTERNAL',
-        'customerMobile' => 'DS_MERCHANT_CUSTOMER_MOBILE',
-        'customerMail' => 'DS_MERCHANT_CUSTOMER_MAIL',
-        'customerSmsText' => 'DS_MERCHANT_CUSTOMER_SMS_TEXT',
-        'p2fExpiryDate' => 'DS_MERCHANT_P2F_EXPIRYDATE',
-        'p2fXmlData' => 'DS_MERCHANT_P2F_XMLDATA',
-        'financing' => 'DS_MERCHANT_FINANCING',
-        'ota' => 'DS_MERCHANT_OTA',
-        'clientIp' => 'DS_MERCHANT_CLIENTIP',
-        'shippingAddressPyp' => 'DS_MERCHANT_SHIPPINGADDRESSPYP',
-        'tokenData' => 'DS_MERCHANT_TOKENDATA',
-        'bizumData' => 'DS_MERCHANT_BIZUM_DATA',
-        'bizumMobileNumber' => 'DS_MERCHANT_BIZUM_MOBILENUMBER',
-        'xPayType' => 'DS_XPAYTYPE',
-        'xPayOrigin' => 'DS_XPAYORIGEN',
-        'xPayData' => 'DS_XPAYDATA',
-        'xPayDecodedData' => 'DS_XPAYDECODEDDATA',
-        'module' => 'DS_MERCHANT_MODULE',
-        'emv3ds' => 'DS_MERCHANT_EMV3DS',
-    ];
-
-    /** @var array<string, string> Name in the parameters => PHP property (Redsys accepts capitals or camel case). */
-    protected const array PROPERTY_MAP = [
-        'DS_MERCHANT_MERCHANTCODE' => 'merchantCode',
-        'DS_MERCHANT_TERMINAL' => 'terminal',
-        'DS_MERCHANT_TRANSACTIONTYPE' => 'transactionType',
-        'DS_MERCHANT_AMOUNT' => 'amount',
-        'DS_MERCHANT_CURRENCY' => 'currency',
-        'DS_MERCHANT_ORDER' => 'order',
-        'DS_MERCHANT_MERCHANTURL' => 'merchantUrl',
-        'DS_MERCHANT_URLOK' => 'urlOk',
-        'DS_MERCHANT_URLKO' => 'urlKo',
-        'DS_MERCHANT_PRODUCTDESCRIPTION' => 'productDescription',
-        'DS_MERCHANT_TITULAR' => 'cardholderName',
-        'DS_MERCHANT_MERCHANTNAME' => 'merchantName',
-        'DS_MERCHANT_MERCHANTDATA' => 'merchantData',
-        'DS_MERCHANT_CONSUMERLANGUAGE' => 'consumerLanguage',
-        'DS_MERCHANT_PAYMETHODS' => 'payMethods',
-        'DS_MERCHANT_PAN' => 'cardNumber',
-        'DS_MERCHANT_EXPIRYDATE' => 'cardExpiryDate',
-        'DS_MERCHANT_CVV2' => 'cvv2',
-        'DS_MERCHANT_IDENTIFIER' => 'tokenizedCard',
-        'DS_MERCHANT_COF_INI' => 'cofIni',
-        'DS_MERCHANT_COF_TYPE' => 'cofType',
-        'DS_MERCHANT_COF_TXNID' => 'cofTxnId',
-        'DS_MERCHANT_EXCEP_SCA' => 'excepSca',
-        'DS_MERCHANT_DCC' => 'dcc',
-        'DS_MERCHANT_RTS' => 'rts',
-        'DS_MERCHANT_DIRECTPAYMENT' => 'directPayment',
-        'DS_MERCHANT_GROUP' => 'group',
-        'DS_MERCHANT_IDOPER' => 'idOper',
-        'DS_MERCHANT_AUTHORISATIONCODE' => 'authorisationCode',
-        'DS_MERCHANT_TRANSACTIONDATE' => 'transactionDate',
-        'DS_MERCHANT_TAX_REFERENCE' => 'taxReference',
-        'DS_MERCHANT_MERCHANTDESCRIPTOR' => 'merchantDescriptor',
-        'DS_MERCHANT_PERSOCODE' => 'persoCode',
-        'DS_MERCHANT_MATCHINGDATA' => 'matchingData',
-        'DS_MERCHANT_MPIEXTERNAL' => 'externalMpi',
-        'DS_MERCHANT_CUSTOMER_MOBILE' => 'customerMobile',
-        'DS_MERCHANT_CUSTOMER_MAIL' => 'customerMail',
-        'DS_MERCHANT_CUSTOMER_SMS_TEXT' => 'customerSmsText',
-        'DS_MERCHANT_P2F_EXPIRYDATE' => 'p2fExpiryDate',
-        'DS_MERCHANT_P2F_XMLDATA' => 'p2fXmlData',
-        'DS_MERCHANT_FINANCING' => 'financing',
-        'DS_MERCHANT_OTA' => 'ota',
-        'DS_MERCHANT_CLIENTIP' => 'clientIp',
-        'DS_MERCHANT_SHIPPINGADDRESSPYP' => 'shippingAddressPyp',
-        'DS_MERCHANT_TOKENDATA' => 'tokenData',
-        'DS_MERCHANT_BIZUM_DATA' => 'bizumData',
-        'DS_MERCHANT_BIZUM_MOBILENUMBER' => 'bizumMobileNumber',
-        'DS_XPAYTYPE' => 'xPayType',
-        'DS_XPAYORIGEN' => 'xPayOrigin',
-        'DS_XPAYDATA' => 'xPayData',
-        'DS_XPAYDECODEDDATA' => 'xPayDecodedData',
-        'DS_MERCHANT_MODULE' => 'module',
-        'DS_MERCHANT_EMV3DS' => 'emv3ds',
-    ];
-
     /** FUC code of the merchant (up to 9 digits). The gateway fills it from the merchant. */
+    #[Wire('DS_MERCHANT_MERCHANTCODE')]
     public ?string $merchantCode {
         set {
             $this->assigning('merchantCode', $value);
@@ -165,6 +53,7 @@ final class Parameters extends DTO
     }
 
     /** Terminal number (up to 3 digits). The gateway fills it from the merchant. */
+    #[Wire('DS_MERCHANT_TERMINAL')]
     public ?string $terminal {
         set {
             $this->assigning('terminal', $value);
@@ -173,9 +62,11 @@ final class Parameters extends DTO
     }
 
     /** What the terminal is asked to do. The gateway methods (`authorise()`, `refund()`…) set it. */
+    #[Wire('DS_MERCHANT_TRANSACTIONTYPE')]
     public ?\Redsys\TransactionType $transactionType;
 
     /** In the smallest unit of the currency: for euros the last two digits are cents (145 = 1.45 EUR). */
+    #[Wire('DS_MERCHANT_AMOUNT')]
     public ?int $amount {
         set {
             $this->assigning('amount', $value);
@@ -184,6 +75,7 @@ final class Parameters extends DTO
     }
 
     /** ISO 4217 numeric code: 978 euros (the default), 840 dollars, 826 pounds, 392 yen. */
+    #[Wire('DS_MERCHANT_CURRENCY')]
     public ?string $currency {
         set {
             $this->assigning('currency', $value);
@@ -192,6 +84,7 @@ final class Parameters extends DTO
     }
 
     /** Order number: up to 12 characters, the first four digits, the rest letters or digits. A confirmation must repeat the number of the operation it confirms. */
+    #[Wire('DS_MERCHANT_ORDER')]
     public ?string $order {
         set {
             $this->assigning('order', $value);
@@ -200,6 +93,7 @@ final class Parameters extends DTO
     }
 
     /** Where Redsys posts the on-line notification. */
+    #[Wire('DS_MERCHANT_MERCHANTURL')]
     public ?string $merchantUrl {
         set {
             $this->assigning('merchantUrl', $value);
@@ -208,6 +102,7 @@ final class Parameters extends DTO
     }
 
     /** Where the payer returns after a successful payment. */
+    #[Wire('DS_MERCHANT_URLOK')]
     public ?string $urlOk {
         set {
             $this->assigning('urlOk', $value);
@@ -216,6 +111,7 @@ final class Parameters extends DTO
     }
 
     /** Where the payer returns after a failed payment. */
+    #[Wire('DS_MERCHANT_URLKO')]
     public ?string $urlKo {
         set {
             $this->assigning('urlKo', $value);
@@ -224,6 +120,7 @@ final class Parameters extends DTO
     }
 
     /** Shown to the payer on the confirmation page. */
+    #[Wire('DS_MERCHANT_PRODUCTDESCRIPTION')]
     public ?string $productDescription {
         set {
             $this->assigning('productDescription', $value);
@@ -232,6 +129,7 @@ final class Parameters extends DTO
     }
 
     /** Name of the cardholder, shown on the confirmation page. */
+    #[Wire('DS_MERCHANT_TITULAR')]
     public ?string $cardholderName {
         set {
             $this->assigning('cardholderName', $value);
@@ -240,6 +138,7 @@ final class Parameters extends DTO
     }
 
     /** Merchant name for the payer's receipt. */
+    #[Wire('DS_MERCHANT_MERCHANTNAME')]
     public ?string $merchantName {
         set {
             $this->assigning('merchantName', $value);
@@ -248,6 +147,7 @@ final class Parameters extends DTO
     }
 
     /** Free data the notification returns unchanged. */
+    #[Wire('DS_MERCHANT_MERCHANTDATA')]
     public ?string $merchantData {
         set {
             $this->assigning('merchantData', $value);
@@ -256,6 +156,7 @@ final class Parameters extends DTO
     }
 
     /** 0 unknown; 1 Spanish, 2 English, 3 Catalan, 4 French, 5 German, 6 Dutch, 7 Italian, 8 Swedish, 9 Portuguese, 10 Valencian, 11 Polish, 12 Galician, 13 Basque. */
+    #[Wire('DS_MERCHANT_CONSUMERLANGUAGE')]
     public ?string $consumerLanguage {
         set {
             $this->assigning('consumerLanguage', $value);
@@ -264,9 +165,11 @@ final class Parameters extends DTO
     }
 
     /** Payment methods offered on the payment page (`z` is Bizum). */
+    #[Wire('DS_MERCHANT_PAYMETHODS')]
     public ?string $payMethods;
 
     /** Card number, in the REST connection. Never log it. */
+    #[Wire('DS_MERCHANT_PAN')]
     public ?string $cardNumber {
         set {
             $this->assigning('cardNumber', $value);
@@ -275,6 +178,7 @@ final class Parameters extends DTO
     }
 
     /** Expiry of the card as YYMM (the reverse of what is printed on it). */
+    #[Wire('DS_MERCHANT_EXPIRYDATE')]
     public ?string $cardExpiryDate {
         set {
             $this->assigning('cardExpiryDate', $value);
@@ -283,6 +187,7 @@ final class Parameters extends DTO
     }
 
     /** Card security code, in the REST connection. Never log it. */
+    #[Wire('DS_MERCHANT_CVV2')]
     public ?string $cvv2 {
         set {
             $this->assigning('cvv2', $value);
@@ -291,108 +196,143 @@ final class Parameters extends DTO
     }
 
     /** Reference of a card the merchant has stored with Redsys (one-click payments). */
+    #[Wire('DS_MERCHANT_IDENTIFIER')]
     public ?string $tokenizedCard;
 
     /** Credential on file: `S` when this operation stores the card. */
+    #[Wire('DS_MERCHANT_COF_INI')]
     public ?string $cofIni;
 
     /** Credential on file: kind of operation (`I` instalments, `R` recurring, `H` reauthorisation, `E` resubmission, `D` delayed, `M` incremental, `N` no show, `C` other). */
+    #[Wire('DS_MERCHANT_COF_TYPE')]
     public ?string $cofType;
 
     /** Credential on file: identifier of the first operation. */
+    #[Wire('DS_MERCHANT_COF_TXNID')]
     public ?string $cofTxnId;
 
     /** Exemption from strong customer authentication that is asked for. */
+    #[Wire('DS_MERCHANT_EXCEP_SCA')]
     public ?string $excepSca;
 
     /** Dynamic currency conversion. */
+    #[Wire('DS_MERCHANT_DCC')]
     public ?string $dcc;
 
     /** Real-time settlement. */
+    #[Wire('DS_MERCHANT_RTS')]
     public ?string $rts;
 
     /** `true` for a payment without the payer's authentication; `moto` for mail and telephone orders. */
+    #[Wire('DS_MERCHANT_DIRECTPAYMENT')]
     public ?string $directPayment;
 
     /** Group of the card reference. */
+    #[Wire('DS_MERCHANT_GROUP')]
     public ?string $group;
 
     /** Identifier of an operation started with InSite. */
+    #[Wire('DS_MERCHANT_IDOPER')]
     public ?string $idOper;
 
     /** Authorisation code, for operations that confirm another. */
+    #[Wire('DS_MERCHANT_AUTHORISATIONCODE')]
     public ?string $authorisationCode;
 
     /** Date of the operation that is being confirmed or cancelled. */
+    #[Wire('DS_MERCHANT_TRANSACTIONDATE')]
     public ?string $transactionDate;
 
     /** Tax reference of the merchant. */
+    #[Wire('DS_MERCHANT_TAX_REFERENCE')]
     public ?string $taxReference;
 
     /** Descriptor on the cardholder's statement. */
+    #[Wire('DS_MERCHANT_MERCHANTDESCRIPTOR')]
     public ?string $merchantDescriptor;
 
     /** Code of the customised payment page. */
+    #[Wire('DS_MERCHANT_PERSOCODE')]
     public ?string $persoCode;
 
     /** Matching data. */
+    #[Wire('DS_MERCHANT_MATCHINGDATA')]
     public ?string $matchingData;
 
     /** Result of an external 3-D Secure authentication. */
+    #[Wire('DS_MERCHANT_MPIEXTERNAL')]
     public ?string $externalMpi;
 
     /** Mobile number of the customer (payment by link). */
+    #[Wire('DS_MERCHANT_CUSTOMER_MOBILE')]
     public ?string $customerMobile;
 
     /** E-mail of the customer (payment by link). */
+    #[Wire('DS_MERCHANT_CUSTOMER_MAIL')]
     public ?string $customerMail;
 
     /** Text of the SMS sent to the customer (payment by link). */
+    #[Wire('DS_MERCHANT_CUSTOMER_SMS_TEXT')]
     public ?string $customerSmsText;
 
     /** Expiry of a payment link. */
+    #[Wire('DS_MERCHANT_P2F_EXPIRYDATE')]
     public ?string $p2fExpiryDate;
 
     /** Data of a payment link. */
+    #[Wire('DS_MERCHANT_P2F_XMLDATA')]
     public ?string $p2fXmlData;
 
     /** Financing data. */
+    #[Wire('DS_MERCHANT_FINANCING')]
     public ?string $financing;
 
     /** Online travel agency data. */
+    #[Wire('DS_MERCHANT_OTA')]
     public ?string $ota;
 
     /** IP address of the payer. */
+    #[Wire('DS_MERCHANT_CLIENTIP')]
     public ?string $clientIp;
 
     /** Shipping address (PayPal). */
+    #[Wire('DS_MERCHANT_SHIPPINGADDRESSPYP')]
     public ?string $shippingAddressPyp;
 
     /** Token data. */
+    #[Wire('DS_MERCHANT_TOKENDATA')]
     public ?string $tokenData;
 
     /** Bizum data. */
+    #[Wire('DS_MERCHANT_BIZUM_DATA')]
     public ?string $bizumData;
 
     /** Mobile number of the Bizum payer. */
+    #[Wire('DS_MERCHANT_BIZUM_MOBILENUMBER')]
     public ?string $bizumMobileNumber;
 
     /** Wallet payment type (Apple Pay, Google Pay). */
+    #[Wire('DS_XPAYTYPE')]
     public ?string $xPayType;
 
     /** Origin of a wallet payment. */
+    #[Wire('DS_XPAYORIGEN')]
     public ?string $xPayOrigin;
 
     /** Encrypted data of a wallet payment. */
+    #[Wire('DS_XPAYDATA')]
     public ?string $xPayData;
 
     /** Decrypted data of a wallet payment. */
+    #[Wire('DS_XPAYDECODEDDATA')]
     public ?string $xPayDecodedData;
 
     /** Name of the module that sends the operation. */
+    #[Wire('DS_MERCHANT_MODULE')]
     public ?string $module;
 
     /** The 3-D Secure data of a REST operation. */
+    #[Wire('DS_MERCHANT_EMV3DS')]
     public ?\Redsys\Dto\Emv3ds $emv3ds;
 
 

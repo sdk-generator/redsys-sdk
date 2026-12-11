@@ -104,4 +104,14 @@ CVV2 123, 3-D Secure code 123456) is Redsys's, public, and for the test environm
 
 ## Requirements
 
-PHP 8.4 or later, `ext-openssl`, `sdk-generator/sdk-runtime` 1.12 or later.
+PHP 8.4 or later and `ext-openssl`. The package requires runtime 3.
+
+```sh
+composer require sdk-generator/redsys-sdk:^0.4.0
+```
+
+Set fields such as `$payment->order` directly in PHP. If you construct `Parameters` from JSON, use the field names Redsys sends, for example:
+
+```php
+$payment = new Parameters((object) ['DS_MERCHANT_ORDER' => '1446117555']);
+```

@@ -38,7 +38,7 @@ class Client extends ApiClient
     public function init(Envelope $request): Envelope
     {
         /** @var Envelope $reply */
-        $reply = $this->executeBody(self::operation(self::INIT), $request);
+        $reply = $this->executeInputs(self::operation(self::INIT), body: $request);
         return $reply;
     }
 
@@ -46,7 +46,7 @@ class Client extends ApiClient
     public function treat(Envelope $request): Envelope
     {
         /** @var Envelope $reply */
-        $reply = $this->executeBody(self::operation(self::TREAT), $request);
+        $reply = $this->executeInputs(self::operation(self::TREAT), body: $request);
         return $reply;
     }
 }

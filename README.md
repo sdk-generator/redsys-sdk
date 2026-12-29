@@ -1,12 +1,20 @@
 # Redsys SDK
 
-Redsys (TPV Virtual) payments from PHP 8.4, on [sdk-runtime](https://github.com/sdk-generator/sdk-runtime): redirection and
-REST (with 3-D Secure), the operations a shop uses, requests signed with `HMAC_SHA512_V2`, and answers and notifications
-verified before anything in them is read.
+Accept Redsys TPV Virtual payments in PHP 8.4 or later. Send a shopper to the hosted page or integrate
+REST and 3-D Secure directly. The same gateway verifies signed answers and notifications for one merchant.
 
-Redsys publishes no machine-readable contract (no OpenAPI), so this SDK is written by hand, which is what the runtime is
-also for: the models, their validation, the HTTP client, servers, retries, middleware and errors are the runtime's, and
-only what is specific to Redsys is here.
+This hand-written SDK uses [SDK Runtime 5](https://github.com/sdk-generator/sdk-runtime) for typed models
+and [SDK Client](https://github.com/sdk-generator/sdk-client) for HTTP. Payment signatures, transaction types
+and Redsys field names belong to this package.
+
+```sh
+composer require "sdk-generator/redsys-sdk:^0.5.0"
+```
+
+Upgrading from 0.4.0? See the [migration guide](#migrating-from-040) and the
+[previous API](https://github.com/sdk-generator/redsys-sdk/blob/v0.4.0/README.md).
+
+> If the test terminal returns `SIS0754`, see the [sandbox verification notes](#sandbox-authorization-on-29-december-2026).
 
 ## Pay by redirection
 
@@ -30,68 +38,138 @@ The merchant code, the terminal and the currency (euros) are filled in. A value 
 (`$payment->order = 'abc'`, a negative amount, a terminal of four digits) is refused at that line, not later by Redsys's
 server with `SIS0431`.
 
-## Be told
+## Verify the payment notification
+
+Use the signed server notification to settle the order. The browser redirect alone cannot confirm payment.
+The following example assumes a sale in euros. The shop supplies `findOrder()` and `markAsPaidOnce()`.
+The latter must update the order atomically so a repeated notification cannot cause a second fulfilment.
 
 ```php
-use Redsys\InvalidSignatureException;
+use Redsys\{InvalidSignatureException, TransactionType};
 
 try {
     $result = $gateway->notification($_POST);
 } catch (InvalidSignatureException $error) {
-    http_response_code(400);                 // not signed by Redsys with this merchant's key: ignore it
+    http_response_code(400);
     exit;
 }
-if ($result->authorised()) {
-    markAsPaid($result->order, (int) $result->amount);
+
+$order = findOrder($result->order);
+if ($order !== null
+    && ($result->transactionType ?? null) === TransactionType::Authorisation->value
+    && ($result->merchantCode ?? null) === $gateway->merchant->code
+    && (int) ($result->terminal ?? 0) === $gateway->merchant->terminal
+    && ($result->currency ?? null) === '978'
+    && ($result->amount ?? null) === (string) $order->amountInCents
+    && $result->authorised()
+) {
+    markAsPaidOnce($order);
 }
 ```
 
-The redirect back to `urlOk` only says the payer finished; the notification is what settles the order.
+`authorised()` reports the outcome of the requested operation. A successful refund or cancellation can
+also return true. Check the operation type before recording a sale.
 
 ## Pay by REST
 
+Start with the same merchant and order as in the redirection example. In the following example the shop
+supplies `$browser`, an `Emv3ds` DTO populated with the payer's browser data, and an HTTPS challenge
+callback URL. If Redsys supplies a 3DS Method URL, perform the browser step described in the
+[Redsys authorization guide](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-operativa/autorizacion/)
+before sending the second request. Set `$methodCompleted` to false when no Method URL was supplied.
+
 ```php
-$payment->cardNumber = $card;  $payment->cardExpiryDate = '4912';  $payment->cvv2 = $cvv;   // YYMM
+use Redsys\ThreeDsInfo;
 
-$init = $gateway->init($payment);            // which verification the card needs (iniciaPeticionREST)
-// …the payer's browser data goes into $payment->emv3ds (see Dto\Emv3ds)…
-$result = $gateway->authorise($payment);     // trataPeticionREST
+$payment->cardNumber = $card;
+$payment->cardExpiryDate = $expiryYYMM;
+$payment->cvv2 = $cvv;
+$init = $gateway->init($payment);
 
-if (!$result->authorised() && $result->emv3ds?->acsURL !== null) {
-    echo $gateway->challengeForm($result)->html();             // the issuer's challenge
+// Continue after the browser step if the card requires one.
+$browser->threeDSInfo = ThreeDsInfo::AuthenticationData->value;
+$browser->protocolVersion = $init->emv3ds->protocolVersion;
+$browser->threeDSServerTransID = $init->emv3ds->threeDSServerTransID;
+$browser->threeDSCompInd = $methodCompleted ? 'Y' : 'N';
+$browser->notificationURL = $challengeCallback;
+$payment->emv3ds = $browser;
+$result = $gateway->authorise($payment);
+
+if (isset($result->emv3ds->acsURL, $result->emv3ds->creq)) {
+    // Save the order and protocol version in the shop's challenge session.
+    echo $gateway->challengeForm($result)->html();
+    exit;
 }
-// the issuer posts back to notificationURL:
-$result = $gateway->challengeResponse($order, $protocolVersion, $_POST['cres']);
 ```
 
-Operations: `authorise`, `preauthorise`, `confirmPreauthorisation`, `partiallyConfirm`, `refund`, `void`, `cancel`,
-`authenticate`, `confirmAuthentication`, and `operate($parameters, TransactionType)` for any other.
-A refusal of Redsys (`errorCode`) is a `RedsysException`; an HTTP failure is the runtime's `ApiException`.
+Only call `challengeResponse()` in the callback that receives the issuer's response. Retrieve the order
+and protocol version from the corresponding server-side session. For either path, match the final result
+to the expected purchase before recording payment.
 
-HTTP is the runtime's: pass a `SDKGenerator\Runtime\Configuration` to `new Gateway(...)` for timeouts, a proxy, retries or middleware.
+```php
+$result = $gateway->challengeResponse($orderNumber, $protocolVersion, $_POST['cres']);
+```
+
+The gateway supports `authorise`, `preauthorise`, `confirmPreauthorisation`, `partiallyConfirm`, `refund`,
+`void`, `cancel`, `authenticate`, `confirmAuthentication` and `operate($parameters, $type)`.
+
+A Redsys refusal with an `errorCode` raises a `RedsysException`. An unexpected HTTP status or an unreadable
+REST envelope raises an `SDKRuntime\ApiException`. A failed signature raises an `InvalidSignatureException`.
+
+## Configure REST per merchant
+
+The merchant's environment selects the REST server and the hosted payment URL. To customize REST, pass a
+connector as the second argument. A connector supplies its own base URL, timeouts, transport and middleware.
+Each gateway keeps its own connection. Creating a second gateway leaves the first one unchanged.
+
+```php
+use Redsys\{Client, Gateway, Merchant};
+use SDKRuntime\Connector;
+
+$merchant = Merchant::fromApiKey($apiKey);
+$gateway = new Gateway($merchant, configuration: new Connector(
+    base_uri: Client::serverUrl($merchant->environment->serverName()),
+    timeout: 15,
+    connect_timeout: 5,
+));
+```
+
+A connector override affects REST only. The redirect form still points to the environment selected by the
+merchant. The SDK reads the REST envelope as JSON, including when Redsys returns it with a `text/plain` header.
 
 ## The signature scheme
 
-Requests are signed with `HMAC_SHA512_V2` unless the gateway is told otherwise:
+Requests are signed with `HMAC_SHA512_V2` by default. Use the following option for a terminal configured for the older scheme.
 
 ```php
-use Redsys\SignatureVersion;
+use Redsys\{Gateway, SignatureVersion};
 
 $gateway = new Gateway($merchant, signatureVersion: SignatureVersion::HmacSha256V1);
 ```
 
-Use `HMAC_SHA256_V1` when the live terminal answers `SIS0042` (error in the signature) to `HMAC_SHA512_V2`: a terminal was
-seen accepting `HMAC_SHA512_V2` in the test environment and refusing it in the live one. Its key is the Base64 key of the
-portal (24 bytes once decoded). Answers and notifications are verified with the scheme they name, whichever one the gateway signs with.
+Select the scheme configured for your terminal. The gateway verifies replies and notifications using
+the scheme in the signed envelope. Check your merchant settings before retrying a refused operation.
 
-## What is verified, and what is not
+## Tests and verification
 
-- **Against Redsys's test environment** (merchant 999008881, the public test data): the first REST call of a card payment, signed by
-  this SDK with `HMAC_SHA512_V2`, was accepted, and the signature of Redsys's answer was verified by `Gateway` (an answer
-  with `protocolVersion 2.2.0` and a real `threeDSServerTransID`). That run is `tests/live/test-environment.php`
-  (workflow *Redsys test environment*, manual); a wrong signature would have been answered with `SIS0042`. It also showed that
-  Redsys answers with `threeDSInfo` values beyond the three of the manual (`CardConfiguration`), which the model keeps as text.
-  A complete payment, with a 3-D Secure challenge, was not made.
+The [manual test](tests/live/test-environment.php) uses only the [public Redsys sandbox merchant and
+cards](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/tarjetas-y-entornos-de-prueba/).
+Run these commands from a checkout with Composer dependencies installed.
+
+```sh
+php tests/live/test-environment.php
+php tests/live/test-environment.php --authorise
+```
+
+The first command posts the signed form, checks the order and amount on the hosted payment page, and verifies
+a separate signed 3-D Secure response including its order, protocol and transaction ID. The second uses
+the frictionless test card and additionally requires a successful sandbox authorization matching the merchant,
+terminal, order, amount, currency and operation type. A refusal fails that test even if the HTTP status is 200.
+The manual GitHub workflow offers the same option. Neither command uses live merchant credentials.
+
+- **Offline**. The test suite checks both REST operations with simulated responses, signed forms, notifications,
+  errors, validation and two alternating merchant connections. It also checks that a successful HTTP status
+  cannot turn an invalid signature or an HTML page into a successful payment.
 - **The signature**, all three schemes: the unit tests compare it with values produced by Redsys's own PHP library
   (`redsys-lib` 2.0.1, which this SDK does not use) for the same input.
 - **The parameters and their limits**: the manual *Integración utilizando HMAC SHA256* (Annex 8.1) for the length and format of
@@ -99,19 +177,51 @@ portal (24 bytes once decoded). Answers and notifications are verified with the 
 - **Not covered yet**: the operation query API (`apis.redsys.es`), InSite, Bizum flows beyond the parameters, and the
   descriptions of every response code (the common ones are described; see Redsys's table).
 
-The test data of the manual (merchant 999008881, terminal 1, key `sq7HjrUOBfKmC576ILgskD5srU870gJ7`, card 4548 8120 4940 0004, 12/20,
-CVV2 123, 3-D Secure code 123456) is Redsys's, public, and for the test environment only.
+### Sandbox authorization on 29 December 2026
+
+The hosted test page displayed the expected order and amount. `iniciaPeticionREST` returned signed
+3-D Secure configurations for protocols 2.1.0 and 2.2.0. The next step, `trataPeticionREST`, returned
+`SIS0754` with the public test merchant. We reproduced the refusal with both 0.4.0 and 0.5.0 using
+different order numbers. The cause remains unconfirmed.
+
+Treat this response as a failed operation. To repeat the authorization check, run
+`php tests/live/test-environment.php --authorise`. The check requires a signed approval matching the
+test purchase. We could not verify a complete authorization in the simulator. We did not use production.
 
 ## Requirements
 
-PHP 8.4 or later and `ext-openssl`. The package requires runtime 3.
+Use PHP 8.4 or later with OpenSSL, cURL and JSON. Composer installs SDK Runtime 5, SDK Client 0.2
+and Typed Array 2. From this checkout run the following commands.
 
 ```sh
-composer require sdk-generator/redsys-sdk:^0.4.0
+composer install
+vendor/bin/phpunit
 ```
 
-Set fields such as `$payment->order` directly in PHP. If you construct `Parameters` from JSON, use the field names Redsys sends, for example:
+## Migrating from 0.4.0
+
+Keep the existing gateway operations and your signature scheme. Replace a custom
+`SDKGenerator\Runtime\Configuration` with the [connector above](#configure-rest-per-merchant).
+Catch `SDKRuntime\ApiException` for HTTP or decoding failures.
+
+For decoded JSON, use the field names from the Redsys manual. The existing `new Parameters($object)`
+constructor remains available. For new code, `hydrate()` constructs the typed object directly.
 
 ```php
-$payment = new Parameters((object) ['DS_MERCHANT_ORDER' => '1446117555']);
+use Redsys\Dto\Parameters;
+
+$payment = Parameters::hydrate((object) [
+    'DS_MERCHANT_ORDER' => '1446117555',
+    'DS_MERCHANT_AMOUNT' => 145,
+]);
+$payment->DS_MERCHANT_CUSTOM = 'value';
+$fields = $payment->parameters();
 ```
+
+Native properties replace `setAdditionalProperty()` and `getAdditionalProperty()`. Read an extra answer field
+as `$result->DS_SOMETHINGNEW ?? null`. Top-level result keys are normalized to uppercase. Nested 3-D Secure
+fields keep their original spelling. Use `parameters()` for merchant fields ready to sign and `payload()`
+for the wire object. Avoid encoding a DTO directly with `json_encode()` when you need Redsys wire names.
+
+Assignments still reject invalid amounts, order numbers and constrained strings. A missing order number
+raises `SDKRuntime\Models\ValidationException` when preparing the operation, before it reaches the transport.

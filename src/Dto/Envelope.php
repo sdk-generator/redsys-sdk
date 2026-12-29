@@ -3,10 +3,9 @@ declare(strict_types=1);
 
 namespace Redsys\Dto;
 
-use SDKGenerator\Runtime\DTO;
-use SDKGenerator\Runtime\Wire;
-use Redsys\Signature;
-use Redsys\SignatureVersion;
+use Redsys\{Signature, SignatureVersion};
+use SDKRuntime\Attributes\{Required, Wire};
+use SDKRuntime\Models\DTO;
 
 /**
  * What travels to and from the REST endpoints and in notifications: the parameters in Base64, their signature and
@@ -14,17 +13,15 @@ use Redsys\SignatureVersion;
  */
 final class Envelope extends DTO
 {
-    protected const array REQUIRED_FIELDS = ['signatureVersion', 'merchantParameters', 'signature'];
-
     private const string SIGNATURE_VERSION_FIELD = 'Ds_SignatureVersion';
     private const string MERCHANT_PARAMETERS_FIELD = 'Ds_MerchantParameters';
     private const string SIGNATURE_FIELD = 'Ds_Signature';
 
-    #[Wire(self::SIGNATURE_VERSION_FIELD)]
+    #[Required, Wire(self::SIGNATURE_VERSION_FIELD)]
     public string $signatureVersion;
-    #[Wire(self::MERCHANT_PARAMETERS_FIELD)]
+    #[Required, Wire(self::MERCHANT_PARAMETERS_FIELD)]
     public string $merchantParameters;
-    #[Wire(self::SIGNATURE_FIELD)]
+    #[Required, Wire(self::SIGNATURE_FIELD)]
     public string $signature;
     public ?string $errorCode;
 
@@ -35,10 +32,11 @@ final class Envelope extends DTO
      * `HMAC_SHA256_V1` they are written as the integrations of the 2016 manual write them, and as Redsys's own examples
      * send them: standard Base64, padded. That is the form live terminals have always accepted for that scheme.
      *
-     * @param array<string, mixed> $values
+     * @param array<array-key, mixed> $values
      */
     public static function sign(array $values, #[\SensitiveParameter] string $merchantKey, SignatureVersion $version = SignatureVersion::HmacSha512V2): self
     {
+        /** @var string|int $order */
         $order = $values['DS_MERCHANT_ORDER'] ?? throw new \InvalidArgumentException('An operation needs its order number (the `order` parameter).');
         $json = base64_encode(json_encode($values, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         $classic = $version === SignatureVersion::HmacSha256V1;
@@ -51,7 +49,7 @@ final class Envelope extends DTO
         return $envelope;
     }
 
-    /** The envelope as an array of fields, as it is posted in a form. */
+    /** @param array<string, mixed> $fields Notification fields posted by Redsys. */
     public static function fromFields(array $fields): self
     {
         $envelope = new self();

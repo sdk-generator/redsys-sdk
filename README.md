@@ -7,7 +7,14 @@ This hand-written SDK uses [SDK Runtime 5](https://github.com/sdk-generator/sdk-
 and [SDK Client](https://github.com/sdk-generator/sdk-client) for HTTP. Payment signatures, transaction types
 and Redsys field names belong to this package.
 
-> This checkout targets Runtime 5. For the published Runtime 3 package, see the [0.4.0 guide](https://github.com/sdk-generator/redsys-sdk/blob/v0.4.0/README.md).
+```sh
+composer require "sdk-generator/redsys-sdk:^0.5.0"
+```
+
+Upgrading from 0.4.0? See the [migration guide](#migrating-from-040) and the
+[previous API](https://github.com/sdk-generator/redsys-sdk/blob/v0.4.0/README.md).
+
+> If the test terminal returns `SIS0754`, see the [sandbox verification notes](#sandbox-authorization-on-29-december-2026).
 
 ## Pay by redirection
 
@@ -169,6 +176,17 @@ The manual GitHub workflow offers the same option. Neither command uses live mer
   the common ones; the others are typed but not constrained. The names come from Redsys's library and manuals.
 - **Not covered yet**: the operation query API (`apis.redsys.es`), InSite, Bizum flows beyond the parameters, and the
   descriptions of every response code (the common ones are described; see Redsys's table).
+
+### Sandbox authorization on 29 December 2026
+
+The hosted test page displayed the expected order and amount. `iniciaPeticionREST` returned signed
+3-D Secure configurations for protocols 2.1.0 and 2.2.0. The next step, `trataPeticionREST`, returned
+`SIS0754` with the public test merchant. We reproduced the refusal with both 0.4.0 and 0.5.0 using
+different order numbers. The cause remains unconfirmed.
+
+Treat this response as a failed operation. To repeat the authorization check, run
+`php tests/live/test-environment.php --authorise`. The check requires a signed approval matching the
+test purchase. We could not verify a complete authorization in the simulator. We did not use production.
 
 ## Requirements
 

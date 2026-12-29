@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.5.0] — 2026-12-29
 
 - Migrate the hand-written SDK to SDK Runtime 5 and SDK Client 0.2. Each gateway keeps its own REST
   connector. Custom HTTP configuration now uses `SDKRuntime\Connector` and HTTP exceptions use the SDKRuntime namespace.
@@ -11,6 +11,9 @@
 - Check the signed form against the hosted sandbox page, verify the 3-D Secure order and transaction ID
   and optionally test a frictionless authorization. Document the difference between authorizing a sale
   and confirming a refund or cancellation.
+- [Sandbox verification](README.md#sandbox-authorization-on-29-december-2026). The hosted page and signed
+  3-D Secure initialization passed. The test terminal returned `SIS0754` during authorization on both
+  0.4.0 and 0.5.0. The cause remains unconfirmed.
 
 ## [0.4.0] — 2026-12-11
 

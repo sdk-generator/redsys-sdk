@@ -3,16 +3,13 @@ declare(strict_types=1);
 
 namespace Redsys\Dto;
 
-use SDKGenerator\Runtime\DTO;
+use SDKRuntime\Models\DTO;
 
 /**
- * The 3-D Secure (EMV 3DS) data of a REST operation, in both directions. Fields Redsys adds are kept in `additionalProperties()`.
+ * The 3-D Secure (EMV 3DS) data of a REST operation, in both directions. Extra fields are accessible directly.
  */
 final class Emv3ds extends DTO
 {
-    public const string ADDITIONAL_PROPERTIES_TYPE = 'mixed';
-    public const bool ADDITIONAL_PROPERTIES_NULLABLE = true;
-
     /** 3-D Secure protocol version the card supports (answered to CardData, repeated afterwards). */
     public ?string $protocolVersion;
 

@@ -3,50 +3,71 @@ declare(strict_types=1);
 
 namespace Redsys;
 
-use SDKGenerator\Runtime\ApiClient;
+use Psr\Http\Message\ResponseInterface;
 use Redsys\Dto\Envelope;
+use SDKClient\{ContentType, Methods};
+use SDKClient\Serializers\JsonSerializer;
+use SDKRuntime\{ApiClient, ApiException, Connector};
 
-/**
- * The two REST operations of the TPV Virtual, on the runtime's client: the transport, retries, middleware and timeouts of
- * `Configuration` are the runtime's. Most code uses {@see Gateway}, which signs and reads the envelopes.
- */
-class Client extends ApiClient
+/** REST operations for one merchant. Each instance owns its connection. */
+class Client
 {
-    /** One server per environment, chosen with `Configuration::$server` or {@see Environment}. */
+    use ApiClient;
+
+    /** @var array<string, string> */
     protected const array SERVERS = [
-        ['url' => 'https://sis-d.redsys.es', 'name' => 'dev'],
-        ['url' => 'https://sis-i.redsys.es:25443', 'name' => 'integration'],
-        ['url' => 'https://sis-t.redsys.es:25443', 'name' => 'test'],
-        ['url' => 'https://sis.redsys.es', 'name' => 'live'],
+        'dev' => 'https://sis-d.redsys.es',
+        'integration' => 'https://sis-i.redsys.es:25443',
+        'test' => 'https://sis-t.redsys.es:25443',
+        'live' => 'https://sis.redsys.es',
     ];
 
-    private const array INIT = [
-        'method' => 'POST',
-        'path' => '/sis/rest/iniciaPeticionREST',
-        'requestBody' => ['type' => '\\Redsys\\Dto\\Envelope', 'nullable' => false, 'required' => true, 'rules' => []],
-        'responseType' => '\\Redsys\\Dto\\Envelope',
-    ];
+    final public function __construct(private readonly Connector $configuration) {}
 
-    private const array TREAT = [
-        'method' => 'POST',
-        'path' => '/sis/rest/trataPeticionREST',
-        'requestBody' => ['type' => '\\Redsys\\Dto\\Envelope', 'nullable' => false, 'required' => true, 'rules' => []],
-        'responseType' => '\\Redsys\\Dto\\Envelope',
-    ];
-
-    /** Asks which verification a card needs (3-D Secure), before the payment: `iniciaPeticionREST`. */
-    public function init(Envelope $request): Envelope
+    public static function connect(Connector|string $configuration): static
     {
-        /** @var Envelope $reply */
-        $reply = $this->executeInputs(self::operation(self::INIT), body: $request);
-        return $reply;
+        return new static(is_string($configuration) ? new Connector($configuration) : $configuration);
     }
 
-    /** Carries out an operation: `trataPeticionREST`. */
+    public static function serverUrl(int|string $server = 0): string
+    {
+        $servers = is_int($server) ? array_values(static::SERVERS) : static::SERVERS;
+        return $servers[$server] ?? throw new \InvalidArgumentException("Unknown Redsys server: $server");
+    }
+
+    /** Ask which verification the card needs before payment. */
+    public function init(Envelope $request): Envelope
+    {
+        return $this->post('/sis/rest/iniciaPeticionREST', $request);
+    }
+
+    /** Carry out an operation. */
     public function treat(Envelope $request): Envelope
     {
-        /** @var Envelope $reply */
-        $reply = $this->executeInputs(self::operation(self::TREAT), body: $request);
-        return $reply;
+        return $this->post('/sis/rest/trataPeticionREST', $request);
+    }
+
+    private function post(string $uri, Envelope $request): Envelope
+    {
+        /** @var ResponseInterface $response */
+        $response = self::call(
+            Methods::POST,
+            $uri,
+            [200 => ResponseInterface::class],
+            body: $request,
+            contentType: ContentType::JSON,
+            connector: $this->configuration,
+        );
+
+        // Both endpoints send a JSON envelope, even when Redsys labels it text/plain.
+        try {
+            $data = JsonSerializer::deserialize($response->getBody());
+            if (!$data instanceof \stdClass) {
+                throw new \JsonException('Expected an object.');
+            }
+            return Envelope::hydrate($data);
+        } catch (\JsonException | \TypeError $error) {
+            throw new ApiException('Invalid Redsys envelope.', $response, previous: $error);
+        }
     }
 }

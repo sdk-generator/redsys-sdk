@@ -3,11 +3,8 @@ declare(strict_types=1);
 
 namespace Redsys;
 
-use SDKGenerator\Runtime\Configuration;
-use Redsys\Dto\Emv3ds;
-use Redsys\Dto\Envelope;
-use Redsys\Dto\Parameters;
-use Redsys\Dto\Result;
+use Redsys\Dto\{Emv3ds, Envelope, Parameters, Result};
+use SDKRuntime\Connector;
 
 /**
  * Everything a shop does with the TPV Virtual, for one merchant: take a payment by redirection or by REST, confirm,
@@ -22,7 +19,7 @@ use Redsys\Dto\Result;
  *     echo $gateway->redirectForm($payment)->html();    // sends the payer to Redsys
  *
  * The merchant code, terminal and currency (euros) are filled in; a request is signed with the merchant's key; an answer
- * is verified before it is read. The HTTP side is {@see Client}'s: pass a `Configuration` to set timeouts, a proxy, retries or middleware.
+ * is verified before it is read. The HTTP side is {@see Client}'s: pass a Connector for a custom REST endpoint, timeouts or middleware.
  */
 final class Gateway
 {
@@ -36,14 +33,10 @@ final class Gateway
      */
     public function __construct(
         public readonly Merchant $merchant,
-        ?Configuration $configuration = null,
+        ?Connector $configuration = null,
         public readonly SignatureVersion $signatureVersion = SignatureVersion::HmacSha512V2,
     ) {
-        $configuration = $configuration === null ? new Configuration() : clone $configuration;
-        if ($configuration->baseUrl === '') {
-            $configuration->baseUrl = Client::serverUrl($merchant->environment->serverName());
-        }
-        $this->client = Client::connect($configuration);
+        $this->client = Client::connect($configuration ?? Client::serverUrl($merchant->environment->serverName()));
     }
 
     // -- Redirection: the payer's browser goes to Redsys ------------------------------------------------------------
@@ -52,11 +45,9 @@ final class Gateway
     public function redirectForm(Parameters $parameters, TransactionType $type = TransactionType::Authorisation): RedirectForm
     {
         $envelope = $this->envelope($parameters, $type);
-        return new RedirectForm($this->merchant->environment->redirectUrl(), [
-            'Ds_SignatureVersion' => $envelope->signatureVersion,
-            'Ds_MerchantParameters' => $envelope->merchantParameters,
-            'Ds_Signature' => $envelope->signature,
-        ]);
+        /** @var array<string, string> $fields */
+        $fields = (array) $envelope->payload();
+        return new RedirectForm($this->merchant->environment->redirectUrl(), $fields);
     }
 
     /** The form that sends the payer to the card issuer's challenge page, from the answer that asked for it. */
@@ -202,7 +193,14 @@ final class Gateway
         // Redsys writes the names in capitals or in camel case, depending on the channel; the model reads capitals.
         $values = new \stdClass();
         foreach (get_object_vars($decoded) as $name => $value) {
-            $values->{strtoupper((string) $name)} = is_object($value) ? $value : (is_scalar($value) ? (string) $value : null);
+            $field = strtoupper((string) $name);
+            $name = match ($field) {
+                'DS_LANGUAGE' => 'DS_CONSUMERLANGUAGE',
+                'DS_CARDNUMBER' => 'DS_CARD_NUMBER',
+                'RTS', 'ECI', 'ERRORCODE' => 'DS_' . $field,
+                default => $field,
+            };
+            $values->$name = is_scalar($value) ? (string) $value : $value;
         }
         $order = $values->DS_ORDER ?? null;
         if (!is_string($order) || $order === '') {
@@ -211,6 +209,6 @@ final class Gateway
         if (!Signature::verify($reply->signature, $reply->merchantParameters, $order, $this->merchant->key, $version)) {
             throw new InvalidSignatureException('The signature of the answer does not match: it was not signed by Redsys with this merchant\'s key.');
         }
-        return Result::fromValue($values);
+        return Result::hydrate($values);
     }
 }

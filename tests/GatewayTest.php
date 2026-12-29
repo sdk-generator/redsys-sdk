@@ -3,24 +3,15 @@ declare(strict_types=1);
 
 namespace Redsys\Tests;
 
-use SDKGenerator\Runtime\Configuration;
-use GuzzleHttp\Client as Guzzle;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
-use Redsys\Dto\Envelope;
-use Redsys\Dto\Parameters;
-use Redsys\Environment;
-use Redsys\Gateway;
-use Redsys\InvalidSignatureException;
-use Redsys\Merchant;
-use Redsys\RedsysException;
-use Redsys\Signature;
-use Redsys\SignatureVersion;
-use Redsys\TransactionType;
+use Redsys\Dto\{Emv3ds, Envelope, Parameters};
+use Redsys\{Client, Environment, Gateway, InvalidSignatureException, Merchant, RedsysException};
+use Redsys\{Signature, SignatureVersion, ThreeDsInfo, TransactionType};
+use SDKClient\Transport\Transport;
+use SDKRuntime\{ApiException, Connector};
+use SDKRuntime\Models\ValidationException;
 
 /** Needs PHP 8.4. The HTTP side is a mock: what is checked is what the gateway sends and how it reads what comes back. */
 final class GatewayTest extends TestCase
@@ -35,20 +26,23 @@ final class GatewayTest extends TestCase
 
     private function gatewaySigningWith(SignatureVersion $version, Response ...$answers): Gateway
     {
-        $this->sent = [];
-        $stack = HandlerStack::create(new MockHandler($answers));
-        $stack->push(Middleware::mapRequest(function (RequestInterface $request): RequestInterface {
-            $this->sent[] = $request;
-            return $request;
-        }));
-        $configuration = new Configuration();
-        $configuration->httpClient = new Guzzle(['handler' => $stack]);
-        return new Gateway(new Merchant('999008881', 1, Support::KEY, Environment::Test), $configuration, $version);
+        $merchant = new Merchant('999008881', 1, Support::KEY, Environment::Test);
+        return new Gateway($merchant, $this->connection(Client::serverUrl($merchant->environment->serverName()), ...$answers), $version);
     }
 
-    private static function json(array $body): Response
+    private function connection(string $base, Response ...$answers): Connector
     {
-        return new Response(200, ['Content-Type' => 'application/json;charset=UTF-8'], json_encode($body, JSON_THROW_ON_ERROR));
+        $transport = $this->createStub(Transport::class);
+        $transport->method('send')->willReturnCallback(function (RequestInterface $request) use (&$answers): Response {
+            $this->sent[] = $request;
+            return array_shift($answers) ?? throw new \LogicException('Unexpected HTTP request.');
+        });
+        return new Connector($base, transport: $transport);
+    }
+
+    private static function json(array $body, string $type = 'application/json;charset=UTF-8'): Response
+    {
+        return new Response(200, ['Content-Type' => $type], json_encode($body, JSON_THROW_ON_ERROR));
     }
 
     private static function payment(): Parameters
@@ -85,6 +79,33 @@ final class GatewayTest extends TestCase
         self::assertSame('145', $result->amount);
     }
 
+    public function testTwoMerchantsKeepTheirOwnConnectionsAndKeys(): void
+    {
+        $merchant = new Merchant('999008882', 2, base64_encode(str_repeat('b', 24)), Environment::Integration);
+        $answer = ['Ds_Order' => '1446117555', 'Ds_Response' => '0000'];
+        $first = $this->gateway(self::json(Support::signed($answer)), self::json(Support::signed($answer)));
+        $second = new Gateway($merchant, $this->connection('https://second.example/api', self::json(Support::signed($answer, $merchant->key))));
+        foreach ([$first, $second, $first] as $gateway) {
+            self::assertTrue($gateway->authorise(self::payment())->authorised());
+        }
+        $test = 'https://sis-t.redsys.es:25443/sis/rest/trataPeticionREST';
+        self::assertSame([$test, 'https://second.example/api/sis/rest/trataPeticionREST', $test],
+            array_map(static fn (RequestInterface $r): string => (string) $r->getUri(), $this->sent));
+        self::assertSame('application/json', $this->sent[1]->getHeaderLine('Content-Type'));
+        self::assertSame('999008881', $this->sentParameters(2)['DS_MERCHANT_MERCHANTCODE']);
+    }
+
+    public function testAnIncompletePaymentNeverReachesTheTransport(): void
+    {
+        try {
+            $this->gateway()->authorise(new Parameters());
+            self::fail('An order number is required.');
+        } catch (ValidationException $error) {
+            self::assertSame('order', $error->field);
+            self::assertSame([], $this->sent);
+        }
+    }
+
     public function testWhatTheCallerSetWinsOverWhatTheGatewayFillsIn(): void
     {
         $gateway = $this->gateway(self::json(Support::signed(['Ds_Order' => '1446117555', 'Ds_Response' => '0000'])));
@@ -107,22 +128,30 @@ final class GatewayTest extends TestCase
 
     public function testEachOperationCarriesItsTransactionType(): void
     {
-        $answers = array_fill(0, 7, self::json(Support::signed(['Ds_Order' => '1446117555', 'Ds_Response' => '0000'])));
-        $gateway = $this->gateway(...$answers);
+        $answer = Support::signed(['Ds_Order' => '1446117555', 'Ds_Response' => '0000']);
+        $types = [
+            'authorise' => '0',
+            'preauthorise' => '1',
+            'confirmPreauthorisation' => '2',
+            'refund' => '3',
+            'void' => '9',
+            'cancel' => '45',
+            'partiallyConfirm' => '48',
+            'authenticate' => '7',
+            'confirmAuthentication' => '8',
+        ];
+        $gateway = $this->gateway(...array_map(self::json(...), array_fill(0, count($types), $answer)));
         $payment = self::payment();
-        $gateway->preauthorise($payment);
-        $gateway->confirmPreauthorisation($payment);
-        $gateway->refund($payment);
-        $gateway->void($payment);
-        $gateway->cancel($payment);
-        $gateway->partiallyConfirm($payment);
-        $gateway->authenticate($payment);
-        self::assertSame(['1', '2', '3', '9', '45', '48', '7'], array_map(fn (int $i): string => $this->sentParameters($i)['DS_MERCHANT_TRANSACTIONTYPE'], range(0, 6)));
+        foreach ($types as $method => $expected) {
+            $gateway->$method($payment);
+            self::assertSame($expected, $this->sentParameters(array_key_last($this->sent))['DS_MERCHANT_TRANSACTIONTYPE'], $method);
+        }
+        self::assertCount(count($types), $this->sent);
     }
 
     public function testTheFirstCallOfARestPaymentAsksWhichVerificationTheCardNeeds(): void
     {
-        $gateway = $this->gateway(self::json(Support::signed(['Ds_Order' => '1446117555', 'Ds_Response' => '', 'Ds_EMV3DS' => ['protocolVersion' => '2.2.0', 'threeDSMethodURL' => 'https://acs.example/method']])));
+        $gateway = $this->gateway(self::json(Support::signed(['Ds_Order' => '1446117555', 'Ds_Response' => '', 'Ds_EMV3DS' => ['protocolVersion' => '2.2.0', 'threeDSMethodURL' => 'https://acs.example/method']]), 'text/plain'));
         $payment = self::payment();
         $payment->cardNumber = '4548810000000003';
         $payment->cardExpiryDate = '4912';
@@ -133,6 +162,35 @@ final class GatewayTest extends TestCase
         self::assertSame(['threeDSInfo' => 'CardData'], $this->sentParameters()['DS_MERCHANT_EMV3DS']);
         self::assertSame('2.2.0', $result->emv3ds->protocolVersion);
         self::assertSame('https://acs.example/method', $result->emv3ds->threeDSMethodURL);
+    }
+
+    public function testTheSecondStepSendsTheServerTransactionIdAndPreservesARefusal(): void
+    {
+        $gateway = $this->gateway(
+            self::json(Support::signed([
+                'Ds_Order' => '1446117555',
+                'Ds_EMV3DS' => ['protocolVersion' => '2.2.0', 'threeDSServerTransID' => 'test-id'],
+            ]), 'text/plain'),
+            self::json(['errorCode' => 'SIS0754', 'errorCodeDescription' => 'Authentication failed'], 'text/plain'),
+        );
+        $payment = self::payment();
+        $config = $gateway->init($payment)->emv3ds;
+        $payment->emv3ds = new Emv3ds();
+        $payment->emv3ds->threeDSInfo = ThreeDsInfo::AuthenticationData->value;
+        $payment->emv3ds->protocolVersion = $config->protocolVersion;
+        $payment->emv3ds->threeDSServerTransID = $config->threeDSServerTransID;
+        $payment->emv3ds->threeDSCompInd = 'N';
+        try {
+            $gateway->authorise($payment);
+            self::fail('A failed authentication must not be accepted.');
+        } catch (RedsysException $error) {
+            self::assertSame('SIS0754', $error->errorCode);
+            self::assertCount(2, $this->sent);
+            self::assertEquals([
+                'threeDSInfo' => 'AuthenticationData', 'protocolVersion' => '2.2.0',
+                'threeDSServerTransID' => 'test-id', 'threeDSCompInd' => 'N',
+            ], $this->sentParameters(1)['DS_MERCHANT_EMV3DS']);
+        }
     }
 
     public function testTheChallengeAnswerCarriesTheOrderTheProtocolVersionAndTheIssuersResponse(): void
@@ -197,10 +255,31 @@ final class GatewayTest extends TestCase
         $gateway->authorise(self::payment());
     }
 
+    public function testPlainTextStillRequiresASignedJsonEnvelope(): void
+    {
+        $reply = Support::signed(['Ds_Order' => '1446117555', 'Ds_Response' => '0000']);
+        $reply['Ds_Signature'] = 'incorrect';
+        $this->expectException(InvalidSignatureException::class);
+        $this->gateway(self::json($reply, 'text/plain'))->authorise(self::payment());
+    }
+
+    public function testAnInvalidEnvelopePreservesTheHttpResponse(): void
+    {
+        $html = new Response(200, ['Content-Type' => 'text/html'], '<html>Unavailable</html>');
+        try {
+            $this->gateway($html)->init(self::payment());
+            self::fail('An HTML page is not a payment result.');
+        } catch (ApiException $error) {
+            self::assertSame($html, $error->response);
+            self::assertInstanceOf(\JsonException::class, $error->getPrevious());
+            self::assertCount(1, $this->sent);
+        }
+    }
+
     public function testAnHttpErrorIsTheRuntimesException(): void
     {
         $gateway = $this->gateway(new Response(503, [], 'unavailable'));
-        $this->expectException(\SDKGenerator\Runtime\ApiException::class);
+        $this->expectException(ApiException::class);
         $gateway->authorise(self::payment());
     }
 
@@ -227,7 +306,24 @@ final class GatewayTest extends TestCase
     {
         $gateway = $this->gateway();
         $result = $gateway->notification(Support::signed(['Ds_Order' => '1446117555', 'Ds_Response' => '0000', 'Ds_SomethingNew' => 'x']));
-        self::assertSame('x', $result->getAdditionalProperty('DS_SOMETHINGNEW'));
+        self::assertSame('x', $result->DS_SOMETHINGNEW);
+    }
+
+    public function testNotificationAliasesAndNestedFieldsSurviveHydration(): void
+    {
+        $fields = Support::signed([
+            'Ds_Order' => '1446117555', 'Ds_Response' => '0000', 'Ds_Amount' => 145,
+            'Ds_Language' => '1', 'Ds_CardNumber' => '***1234', 'RTS' => 'N', 'ECI' => '05',
+            'errorCode' => 'signed-code', 'Ds_EMV3DS' => ['extension' => false],
+        ]);
+        $result = $this->gateway()->notification($fields + ['errorCode' => 'unsigned-code']);
+        self::assertSame('145', $result->amount);
+        self::assertSame('1', $result->consumerLanguage);
+        self::assertSame('***1234', $result->cardNumber);
+        self::assertSame('N', $result->rts);
+        self::assertSame('05', $result->eci);
+        self::assertSame('signed-code', $result->errorCode);
+        self::assertFalse($result->emv3ds->extension);
     }
 
     public function testAMalformedNotificationIsRefused(): void

@@ -3,165 +3,118 @@ declare(strict_types=1);
 
 namespace Redsys\Dto;
 
-use SDKGenerator\Runtime\DTO;
-use SDKGenerator\Runtime\Wire;
+use Redsys\TransactionType;
+use SDKRuntime\Attributes\{Length, Pattern, Range, Required, Validator, Wire};
+use SDKRuntime\Models\{DTO, ValidationException};
+use stdClass;
 
-/**
- * The data of an operation sent to the TPV Virtual: payment, preauthorisation, confirmation, refund, cancellation…
- * 
- * Every value is checked where it is assigned (a PHP 8.4 `set` hook), against the length and format of Redsys's manual:
- * 
- *     $payment = new Parameters();
- *     $payment->amount = 145;
- *     $payment->order = '1234abc';        // not 'abc': the first four characters must be digits
- * 
- * A parameter the model does not declare is set under its name in the manual: `$payment->setAdditionalProperty('DS_MERCHANT_ANYTHING', 'x')`.
- */
+/** Merchant data for a TPV Virtual operation. Assign extra fields by their Redsys names. */
 final class Parameters extends DTO
 {
-    protected const array REQUIRED_FIELDS = ['order'];
+    /** Keep the object constructor used by existing shops. New code can call Parameters::hydrate() directly. */
+    public function __construct(?object $json = null)
+    {
+        if ($json !== null) {
+            $data = $json instanceof stdClass ? $json : (object) get_object_vars($json);
+            foreach ((array) self::hydrate($data) as $field => $value) {
+                $this->$field = $value;
+            }
+        }
+    }
 
-    public const string ADDITIONAL_PROPERTIES_TYPE = 'mixed';
-    public const bool ADDITIONAL_PROPERTIES_NULLABLE = true;
-
-    protected const array VALIDATION = [
-        'merchantCode' => ['pattern' => '^[0-9]{1,9}$'],
-        'terminal' => ['pattern' => '^[0-9]{1,3}$'],
-        'amount' => ['minimum' => 0, 'maximum' => 999999999999],
-        'currency' => ['pattern' => '^[0-9]{1,4}$'],
-        'order' => ['pattern' => '^[0-9]{4}[0-9A-Za-z]{0,8}$'],
-        'merchantUrl' => ['maxLength' => 250],
-        'urlOk' => ['maxLength' => 250],
-        'urlKo' => ['maxLength' => 250],
-        'productDescription' => ['maxLength' => 125],
-        'cardholderName' => ['maxLength' => 60],
-        'merchantName' => ['maxLength' => 25],
-        'merchantData' => ['maxLength' => 1024],
-        'consumerLanguage' => ['pattern' => '^[0-9]{1,3}$'],
-        'cardNumber' => ['pattern' => '^[0-9]{8,19}$'],
-        'cardExpiryDate' => ['pattern' => '^[0-9]{4}$'],
-        'cvv2' => ['pattern' => '^[0-9]{3,4}$'],
-    ];
+    /**
+     * @template T of int|string|null
+     * @param T $value
+     * @return T
+     */
+    private static function checked(string $field, int|string|null $value, Validator $validator): int|string|null
+    {
+        if ($value !== null && ($error = $validator->validate($value)) !== null) {
+            throw new ValidationException(self::class, $field, $error);
+        }
+        return $value;
+    }
 
     /** FUC code of the merchant (up to 9 digits). The gateway fills it from the merchant. */
     #[Wire('DS_MERCHANT_MERCHANTCODE')]
     public ?string $merchantCode {
-        set {
-            $this->assigning('merchantCode', $value);
-            $this->merchantCode = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Pattern('^[0-9]{1,9}$'));
     }
 
     /** Terminal number (up to 3 digits). The gateway fills it from the merchant. */
     #[Wire('DS_MERCHANT_TERMINAL')]
     public ?string $terminal {
-        set {
-            $this->assigning('terminal', $value);
-            $this->terminal = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Pattern('^[0-9]{1,3}$'));
     }
 
     /** What the terminal is asked to do. The gateway methods (`authorise()`, `refund()`…) set it. */
     #[Wire('DS_MERCHANT_TRANSACTIONTYPE')]
-    public ?\Redsys\TransactionType $transactionType;
+    public ?TransactionType $transactionType;
 
     /** In the smallest unit of the currency: for euros the last two digits are cents (145 = 1.45 EUR). */
     #[Wire('DS_MERCHANT_AMOUNT')]
     public ?int $amount {
-        set {
-            $this->assigning('amount', $value);
-            $this->amount = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Range(min: 0, max: 999999999999));
     }
 
     /** ISO 4217 numeric code: 978 euros (the default), 840 dollars, 826 pounds, 392 yen. */
     #[Wire('DS_MERCHANT_CURRENCY')]
     public ?string $currency {
-        set {
-            $this->assigning('currency', $value);
-            $this->currency = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Pattern('^[0-9]{1,4}$'));
     }
 
     /** Order number: up to 12 characters, the first four digits, the rest letters or digits. A confirmation must repeat the number of the operation it confirms. */
-    #[Wire('DS_MERCHANT_ORDER')]
+    #[Required, Wire('DS_MERCHANT_ORDER')]
     public ?string $order {
-        set {
-            $this->assigning('order', $value);
-            $this->order = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Pattern('^[0-9]{4}[0-9A-Za-z]{0,8}$'));
     }
 
     /** Where Redsys posts the on-line notification. */
     #[Wire('DS_MERCHANT_MERCHANTURL')]
     public ?string $merchantUrl {
-        set {
-            $this->assigning('merchantUrl', $value);
-            $this->merchantUrl = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Length(max: 250));
     }
 
     /** Where the payer returns after a successful payment. */
     #[Wire('DS_MERCHANT_URLOK')]
     public ?string $urlOk {
-        set {
-            $this->assigning('urlOk', $value);
-            $this->urlOk = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Length(max: 250));
     }
 
     /** Where the payer returns after a failed payment. */
     #[Wire('DS_MERCHANT_URLKO')]
     public ?string $urlKo {
-        set {
-            $this->assigning('urlKo', $value);
-            $this->urlKo = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Length(max: 250));
     }
 
     /** Shown to the payer on the confirmation page. */
     #[Wire('DS_MERCHANT_PRODUCTDESCRIPTION')]
     public ?string $productDescription {
-        set {
-            $this->assigning('productDescription', $value);
-            $this->productDescription = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Length(max: 125));
     }
 
     /** Name of the cardholder, shown on the confirmation page. */
     #[Wire('DS_MERCHANT_TITULAR')]
     public ?string $cardholderName {
-        set {
-            $this->assigning('cardholderName', $value);
-            $this->cardholderName = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Length(max: 60));
     }
 
     /** Merchant name for the payer's receipt. */
     #[Wire('DS_MERCHANT_MERCHANTNAME')]
     public ?string $merchantName {
-        set {
-            $this->assigning('merchantName', $value);
-            $this->merchantName = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Length(max: 25));
     }
 
     /** Free data the notification returns unchanged. */
     #[Wire('DS_MERCHANT_MERCHANTDATA')]
     public ?string $merchantData {
-        set {
-            $this->assigning('merchantData', $value);
-            $this->merchantData = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Length(max: 1024));
     }
 
     /** 0 unknown; 1 Spanish, 2 English, 3 Catalan, 4 French, 5 German, 6 Dutch, 7 Italian, 8 Swedish, 9 Portuguese, 10 Valencian, 11 Polish, 12 Galician, 13 Basque. */
     #[Wire('DS_MERCHANT_CONSUMERLANGUAGE')]
     public ?string $consumerLanguage {
-        set {
-            $this->assigning('consumerLanguage', $value);
-            $this->consumerLanguage = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Pattern('^[0-9]{1,3}$'));
     }
 
     /** Payment methods offered on the payment page (`z` is Bizum). */
@@ -171,28 +124,19 @@ final class Parameters extends DTO
     /** Card number, in the REST connection. Never log it. */
     #[Wire('DS_MERCHANT_PAN')]
     public ?string $cardNumber {
-        set {
-            $this->assigning('cardNumber', $value);
-            $this->cardNumber = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Pattern('^[0-9]{8,19}$'));
     }
 
     /** Expiry of the card as YYMM (the reverse of what is printed on it). */
     #[Wire('DS_MERCHANT_EXPIRYDATE')]
     public ?string $cardExpiryDate {
-        set {
-            $this->assigning('cardExpiryDate', $value);
-            $this->cardExpiryDate = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Pattern('^[0-9]{4}$'));
     }
 
     /** Card security code, in the REST connection. Never log it. */
     #[Wire('DS_MERCHANT_CVV2')]
     public ?string $cvv2 {
-        set {
-            $this->assigning('cvv2', $value);
-            $this->cvv2 = $value;
-        }
+        set => self::checked(__PROPERTY__, $value, new Pattern('^[0-9]{3,4}$'));
     }
 
     /** Reference of a card the merchant has stored with Redsys (one-click payments). */
@@ -333,22 +277,23 @@ final class Parameters extends DTO
 
     /** The 3-D Secure data of a REST operation. */
     #[Wire('DS_MERCHANT_EMV3DS')]
-    public ?\Redsys\Dto\Emv3ds $emv3ds;
+    public ?Emv3ds $emv3ds;
 
-
-    /**
-     * The parameters as Redsys reads them: every value a string, under the names of the manual; the 3-D Secure data stays
-     * an object.
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array<array-key, mixed> Merchant parameters ready for signing. */
     public function parameters(): array
     {
-        $this->validate();
-        $parameters = [];
-        foreach ((array) json_decode(json_encode($this->jsonSerializeForRequest(), JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR) as $name => $value) {
-            $parameters[$name] = is_array($value) ? $value : (is_bool($value) ? ($value ? 'true' : 'false') : (string) $value);
-        }
-        return $parameters;
+        return (array) $this->payload();
+    }
+
+    /** Redsys expects strings at the top level and native values inside 3-D Secure data. */
+    protected static function write(array &$data, string $field, mixed $value): void
+    {
+        $value = self::outgoing($value);
+        $data[$field] = match (true) {
+            $value instanceof stdClass => (array) $value,
+            is_bool($value) => $value ? 'true' : 'false',
+            is_scalar($value) || $value === null => (string) $value,
+            default => $value,
+        };
     }
 }

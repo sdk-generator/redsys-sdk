@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Migrate the hand-written SDK to SDK Runtime 5 and SDK Client 0.2. Each gateway keeps its own REST
+  connector. Custom HTTP configuration now uses `SDKRuntime\Connector` and HTTP exceptions use the SDKRuntime namespace.
+- Keep the payment methods, the Parameters object constructor and assignment-time checks. Read and write
+  extra fields directly on DTOs. See the [migration guide](README.md#migrating-from-040).
+- Prepare the signed parameters without a JSON round trip. Read signed JSON envelopes even when the
+  TPV returns plain text as the media type.
+- Check the signed form against the hosted sandbox page, verify the 3-D Secure order and transaction ID
+  and optionally test a frictionless authorization. Document the difference between authorizing a sale
+  and confirming a refund or cancellation.
+
 ## [0.4.0] — 2026-12-11
 
 Requires sdk-runtime 3. Redsys field names are declared on each PHP property and used both when reading JSON and when
